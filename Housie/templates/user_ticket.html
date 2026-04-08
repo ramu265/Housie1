@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Housie Ticket - Live Game</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; text-align: center; background: #f0f2f5; margin: 0; padding: 0; }
+        
+        /* 📌 STICKY HEADER */
+        .sticky-header {
+            position: fixed;
+            top: 0;
+            width: 100%;
+            background: white;
+            z-index: 1000;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            border-bottom: 5px solid #ff4757;
+        }
+
+        .header-content {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 15px;
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+
+        .recent-box { flex: 1; text-align: center; }
+        
+        /* 🎙️ MIC CONTROLS */
+        .audio-controls { 
+            display: flex; 
+            gap: 8px; 
+            justify-content: flex-end; 
+            align-items: center;
+        }
+
+        .btn-audio {
+            background: #6c5ce7;
+            color: white;
+            border: none;
+            padding: 8px 12px;
+            border-radius: 20px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 12px;
+            transition: 0.3s;
+            white-space: nowrap;
+        }
+
+        .h-dot { 
+            display: inline-block; 
+            background: #ff4757; 
+            color: white; 
+            width: 30px; 
+            height: 30px; 
+            border-radius: 50%; 
+            line-height: 30px; 
+            margin: 2px; 
+            font-weight: bold; 
+            font-size: 14px;
+        }
+
+        /* 🎟️ TICKET SECTION */
+        .ticket-container { margin-top: 140px; padding: 15px; }
+        .ticket-wrapper { 
+            background: #fff; 
+            margin: 15px auto; 
+            max-width: 480px; 
+            padding: 15px; 
+            border-radius: 12px; 
+            box-shadow: 0 5px 15px rgba(0,0,0,0.08); 
+        }
+
+        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        td { border: 1px solid #ddd; height: 50px; font-weight: bold; font-size: 18px; position: relative; cursor: pointer; user-select: none; }
+        
+        /* ✨ AUTO-HIGHLIGHT ✨ */
+        .auto-match { 
+            background-color: #fff9c4 !important;
+            color: #d32f2f !important;
+            box-shadow: inset 0 0 0 2px #fbc02d;
+        }
+
+        /* ❤️ MARKED */
+        .marked { background: #0984e3 !important; color: white !important; }
+        .marked::after {
+            content: '❤️';
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 22px; opacity: 0.9;
+        }
+
+        .empty { background: #2d3436; color: #636e72; font-size: 14px; cursor: default; }
+
+        @media (max-width: 400px) {
+            .header-content { flex-direction: column; gap: 10px; }
+            .audio-controls { width: 100%; justify-content: center; }
+            .ticket-container { margin-top: 180px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="sticky-header">
+        <div class="header-content">
+            <div class="recent-box">
+                <p style="margin: 0 0 5px 0; font-size: 13px; color: #666; font-weight: bold;">Recent Numbers:</p>
+                <div id="live-h"></div>
+            </div>
+
+            <div class="audio-controls">
+                <button id="voice-toggle" class="btn-audio" onclick="toggleUserAudio()">🎙️ Join Voice</button>
+                <button id="mute-btn" class="btn-audio" onclick="toggleMute()" style="display:none; background:#ff4757;">🔇 Mute</button>
+                <audio id="remote-audio" autoplay></audio>
+            </div>
+        </div>
+    </div>
+
+    <div class="ticket-container">
+        {% for ticket in tickets %}
+        <div class="ticket-wrapper">
+            <h3 style="margin-top: 0; font-size: 16px;">Ticket #{{ loop.index }}</h3>
+            <table>
+                {% for row in ticket %}
+                <tr>
+                    {% for val in row %}
+                        {% if val != 0 %}
+                            <td class="num-cell" data-value="{{ val }}" ondblclick="toggleMark(this)">
+                                {{ val }}
+                            </td>
+                        {% else %}
+                            <td class="empty">RV</td>
+                        {% endif %}
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+        {% endfor %}
+    </div>
+
+    <script>
+        let userPeer, isConnected = false;
+        const ADMIN_VOICE_ID = "{{ voice_id }}"; 
+        let shownWinners = new Set(); // విన్నర్లను ట్రాక్ చేయడానికి
+
+        // --- 🎤 AUDIO LOGIC ---
+        function toggleUserAudio() {
+            const btn = document.getElementById('voice-toggle');
+            const muteBtn = document.getElementById('mute-btn');
+            const audioBox = document.getElementById('remote-audio');
+
+            if (!isConnected) {
+                userPeer = new Peer();
+                userPeer.on('open', () => {
+                    const call = userPeer.call(ADMIN_VOICE_ID, null);
+                    call.on('stream', stream => {
+                        audioBox.srcObject = stream;
+                        btn.innerText = "🛑 Leave";
+                        btn.style.background = "#2d3436";
+                        muteBtn.style.display = "inline-block";
+                        isConnected = true;
+                    });
+                });
+                userPeer.on('error', err => {
+                    alert("Admin మైక్ ఇంకా ఆన్ చేయలేదు.");
+                });
+            } else {
+                if (userPeer) userPeer.destroy();
+                isConnected = false;
+                btn.innerText = "🎙️ Join Voice";
+                btn.style.background = "#6c5ce7";
+                muteBtn.style.display = "none";
+                audioBox.srcObject = null;
+            }
+        }
+
+        function toggleMute() {
+            const audio = document.getElementById('remote-audio');
+            const mBtn = document.getElementById('mute-btn');
+            audio.muted = !audio.muted;
+            mBtn.innerText = audio.muted ? "🔊 Unmute" : "🔇 Mute";
+            mBtn.style.background = audio.muted ? "#2ed573" : "#ff4757";
+        }
+
+        // --- ❤️ MARKING ---
+        function toggleMark(element) {
+            element.classList.toggle('marked');
+            if(element.classList.contains('marked')) {
+                element.classList.remove('auto-match'); 
+            }
+        }
+
+        // --- 🏆 FETCH UPDATES (Numbers + Winners) ---
+        function fetchUpdates() {
+            fetch('/get_updates').then(res => res.json()).then(data => {
+                // 1. Numbers History Update
+                if(data.called) {
+                    let html = "";
+                    data.called.slice().reverse().slice(0, 8).forEach(n => {
+                        html += `<span class="h-dot">${n}</span>`;
+                    });
+                    document.getElementById('live-h').innerHTML = html;
+
+                    // 2. Auto-Highlight
+                    const calledNumbers = data.called;
+                    document.querySelectorAll('.num-cell').forEach(cell => {
+                        let cellVal = parseInt(cell.getAttribute('data-value'));
+                        if (calledNumbers.includes(cellVal) && !cell.classList.contains('marked')) {
+                            cell.classList.add('auto-match');
+                        }
+                    });
+                }
+
+                // 3. Winner Announcements (Phone Number & Category)
+                if(data.winners) {
+                    for (let category in data.winners) {
+                        data.winners[category].forEach(phone => {
+                            let winnerKey = phone + "_" + category; 
+                            
+                            // కొత్త విన్నర్ అయితేనే అలర్ట్ వస్తుంది
+                            if (!shownWinners.has(winnerKey)) {
+                                shownWinners.add(winnerKey);
+                                showWinnerAlert(phone, category.toUpperCase());
+                            }
+                        });
+                    }
+                }
+            }).catch(e => console.error("Error fetching updates:", e));
+        }
+
+        function showWinnerAlert(phone, prize) {
+            const msg = `🎊 WINNER FOUND! 🎊\n\nPhone: ${phone}\nWon: ${prize}`;
+            
+            // ఫోన్ వైబ్రేట్ అవ్వడానికి
+            if (navigator.vibrate) {
+                navigator.vibrate([200, 100, 200]);
+            }
+
+            // స్క్రీన్ అలర్ట్
+            alert(msg);
+            
+            // బ్రౌజర్ నోటిఫికేషన్
+            if (Notification.permission === "granted") {
+                new Notification("Housie Winner!", { body: msg });
+            }
+        }
+
+        // ప్రతి 2.5 సెకన్లకు ఒకసారి చెక్ చేస్తుంది
+        setInterval(fetchUpdates, 2500);
+
+        // నోటిఫికేషన్ పర్మిషన్ రిక్వెస్ట్
+        if (Notification.permission !== "granted") {
+            Notification.requestPermission();
+        }
+    </script>
+</body>
+</html>
